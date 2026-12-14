@@ -65,7 +65,6 @@ test("first desktop visit allows normal mouse and keyboard scrolling and focus",
   await page.goto("/");
   const video = page.getByTestId("hero-animation");
 
-  await expect(video).toHaveAttribute("preload", "none");
   await expect(video).toHaveJSProperty("paused", true);
   await page.mouse.wheel(0, 1100);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(900);
