@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type TransitionEvent,
+} from "react";
 
 import heroMinifigure from "../assets/hero-minifigure.webp";
 import heroMinifigureAnimation from "../assets/hero-minifigure-animate-clean.webm";
@@ -21,91 +29,252 @@ const heroRoles = [
   "Team Coordinator",
 ];
 
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-const PLAYBACK_TIMEOUT_MS = 15_000;
-const NAVIGATION_SECTION_IDS = new Set<NavigationSectionId>(["top", "about", "skills", "projects", "hobby", "contacts"]);
+type HeroPhase = "playing" | "covering" | "revealing" | "unlocked";
+
+const FLASH_START_SECONDS = 4;
+const FLASH_COVER_MS = 220;
+const TARGET_REVEAL_MS = 420;
+const TRANSITION_FALLBACK_DELAY_MS = 120;
+const PLAYBACK_SAFETY_TIMEOUT_MS = 5000;
+const NAVIGATION_SECTION_IDS = new Set<NavigationSectionId>([
+  "top",
+  "about",
+  "skills",
+  "projects",
+  "hobby",
+  "contacts",
+]);
 
 function prefersReducedMotion() {
-  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function subscribeToMotionPreference(onChange: () => void) {
-  const preference = window.matchMedia(REDUCED_MOTION_QUERY);
-  preference.addEventListener("change", onChange);
-  return () => preference.removeEventListener("change", onChange);
+function hasReachedFlashPoint(video: HTMLVideoElement) {
+  return video.currentTime >= FLASH_START_SECONDS || video.ended;
+}
+
+function setSectionHash(sectionId: NavigationSectionId) {
+  const nextHash = `#${sectionId}`;
+  if (window.location.hash === nextHash) {
+    window.history.replaceState(null, "", nextHash);
+    return;
+  }
+
+  window.history.pushState(null, "", nextHash);
+}
+
+function runWithInstantScroll(action: () => void) {
+  const root = document.documentElement;
+  const previousBehavior = root.style.getPropertyValue("scroll-behavior");
+  const previousPriority = root.style.getPropertyPriority("scroll-behavior");
+  root.style.setProperty("scroll-behavior", "auto");
+
+  try {
+    action();
+  } finally {
+    if (previousBehavior) {
+      root.style.setProperty("scroll-behavior", previousBehavior, previousPriority);
+    } else {
+      root.style.removeProperty("scroll-behavior");
+    }
+  }
+}
+
+function navigateToSection(sectionId: NavigationSectionId, behavior: ScrollBehavior) {
+  const section = document.getElementById(sectionId);
+  if (!section) {
+    window.location.hash = sectionId;
+    return;
+  }
+
+  if (behavior === "auto") {
+    runWithInstantScroll(() => section.scrollIntoView({ behavior, block: "start" }));
+  } else {
+    section.scrollIntoView({ behavior, block: "start" });
+  }
+  setSectionHash(sectionId);
 }
 
 export function HomePage() {
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [heroPhase, setHeroPhase] = useState<HeroPhase>("unlocked");
   const [isVideoVisible, setIsVideoVisible] = useState(false);
-  const [playbackFailed, setPlaybackFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const heroPhaseRef = useRef<HeroPhase>(heroPhase);
+  const isVideoUnavailableRef = useRef(false);
   const playAttempt = useRef(0);
-  const reducedMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion);
+
   usePageMotion();
 
-  useLayoutEffect(() => {
-    const sectionId = window.location.hash.slice(1) as NavigationSectionId;
-    if (!NAVIGATION_SECTION_IDS.has(sectionId)) return;
-    const frame = window.requestAnimationFrame(() =>
-      document.getElementById(sectionId)?.scrollIntoView({ behavior: "instant", block: "start" }),
-    );
-    return () => window.cancelAnimationFrame(frame);
+  const changeHeroPhase = useCallback((phase: HeroPhase) => {
+    heroPhaseRef.current = phase;
+    setHeroPhase(phase);
   }, []);
 
-  const stopScene = useCallback((failed = false) => {
+  const resetTransition = useCallback(() => {
     playAttempt.current += 1;
     const video = videoRef.current;
     if (video) {
       video.pause();
       video.currentTime = 0;
     }
-    setIsPlaying(false);
+
     setIsVideoVisible(false);
-    setPlaybackFailed(failed);
+    changeHeroPhase("unlocked");
+  }, [changeHeroPhase]);
+
+  const revealAbout = useCallback(() => {
+    if (heroPhaseRef.current !== "covering") return;
+
+    navigateToSection("about", "auto");
+    changeHeroPhase("revealing");
+  }, [changeHeroPhase]);
+
+  const fallBackToNavigation = useCallback(() => {
+    isVideoUnavailableRef.current = true;
+    resetTransition();
+    navigateToSection("about", "smooth");
+  }, [resetTransition]);
+
+  const startIntro = () => {
+    if (heroPhaseRef.current !== "unlocked") return;
+
+    if (prefersReducedMotion()) {
+      navigateToSection("about", "auto");
+      return;
+    }
+
+    const video = videoRef.current;
+    if (isVideoUnavailableRef.current || !video || video.error) {
+      fallBackToNavigation();
+      return;
+    }
+
+    video.currentTime = 0;
+    setIsVideoVisible(false);
+    changeHeroPhase("playing");
+    const attempt = ++playAttempt.current;
+
+    try {
+      void video.play().catch(() => {
+        if (playAttempt.current === attempt && heroPhaseRef.current === "playing") fallBackToNavigation();
+      });
+    } catch {
+      fallBackToNavigation();
+    }
+  };
+
+  useLayoutEffect(() => {
+    const sectionId = window.location.hash.slice(1) as NavigationSectionId;
+    if (!NAVIGATION_SECTION_IDS.has(sectionId)) return;
+
+    const animationFrameId = window.requestAnimationFrame(() => navigateToSection(sectionId, "auto"));
+    return () => window.cancelAnimationFrame(animationFrameId);
   }, []);
 
   useEffect(() => {
-    if (!isPlaying) return;
-    const video = videoRef.current;
-    const timer = window.setTimeout(() => stopScene(true), PLAYBACK_TIMEOUT_MS);
-    return () => {
-      window.clearTimeout(timer);
-      video?.pause();
+    if (heroPhase !== "playing") return;
+
+    let animationFrameId = 0;
+    const trackPlayback = () => {
+      const video = videoRef.current;
+      if (!video) {
+        fallBackToNavigation();
+        return;
+      }
+
+      if (hasReachedFlashPoint(video)) {
+        changeHeroPhase("covering");
+        return;
+      }
+
+      animationFrameId = window.requestAnimationFrame(trackPlayback);
     };
-  }, [isPlaying, stopScene]);
+
+    animationFrameId = window.requestAnimationFrame(trackPlayback);
+    const safetyTimeoutId = window.setTimeout(() => {
+      if (heroPhaseRef.current !== "playing") return;
+
+      const video = videoRef.current;
+      if (video && hasReachedFlashPoint(video)) {
+        changeHeroPhase("covering");
+      } else {
+        fallBackToNavigation();
+      }
+    }, PLAYBACK_SAFETY_TIMEOUT_MS);
+    return () => {
+      window.cancelAnimationFrame(animationFrameId);
+      window.clearTimeout(safetyTimeoutId);
+    };
+  }, [changeHeroPhase, fallBackToNavigation, heroPhase]);
 
   useEffect(() => {
-    if (!isPlaying) return;
-    const onHashChange = () => stopScene();
-    const preference = window.matchMedia(REDUCED_MOTION_QUERY);
-    const onMotionChange = () => {
-      if (preference.matches) stopScene();
-    };
-    window.addEventListener("hashchange", onHashChange);
-    preference.addEventListener("change", onMotionChange);
-    return () => {
-      window.removeEventListener("hashchange", onHashChange);
-      preference.removeEventListener("change", onMotionChange);
-    };
-  }, [isPlaying, stopScene]);
+    if (heroPhase !== "covering") return;
 
-  const startScene = () => {
+    const timeoutId = window.setTimeout(revealAbout, FLASH_COVER_MS + TRANSITION_FALLBACK_DELAY_MS);
+    return () => window.clearTimeout(timeoutId);
+  }, [heroPhase, revealAbout]);
+
+  useEffect(() => {
+    if (heroPhase !== "revealing") return;
+
+    const timeoutId = window.setTimeout(resetTransition, TARGET_REVEAL_MS + TRANSITION_FALLBACK_DELAY_MS);
+    return () => window.clearTimeout(timeoutId);
+  }, [heroPhase, resetTransition]);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const handleMotionPreferenceChange = () => {
+      if (!mediaQuery.matches) return;
+      const phase = heroPhaseRef.current;
+      if (phase === "unlocked") return;
+      resetTransition();
+      if (phase !== "revealing") navigateToSection("about", "auto");
+    };
+
+    mediaQuery.addEventListener("change", handleMotionPreferenceChange);
+    return () => mediaQuery.removeEventListener("change", handleMotionPreferenceChange);
+  }, [resetTransition]);
+
+  const cancelIntro = useCallback(() => {
+    if (heroPhaseRef.current !== "unlocked") resetTransition();
+  }, [resetTransition]);
+
+  useEffect(() => {
     const video = videoRef.current;
-    if (!video || isPlaying || prefersReducedMotion()) return;
-    const attempt = ++playAttempt.current;
-    setPlaybackFailed(false);
-    setIsPlaying(true);
-    if (video.error) video.load();
-    video.currentTime = 0;
-    void video.play().catch(() => {
-      if (playAttempt.current === attempt) stopScene(true);
-    });
+    window.addEventListener("hashchange", cancelIntro);
+    return () => {
+      window.removeEventListener("hashchange", cancelIntro);
+      video?.pause();
+    };
+  }, [cancelIntro]);
+
+  const handleCtaClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+      return;
+    }
+    event.preventDefault();
+    startIntro();
   };
 
+  const handleVideoError = () => {
+    if (heroPhaseRef.current === "playing") fallBackToNavigation();
+  };
+
+  const handleOverlayTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || event.propertyName !== "opacity") return;
+
+    if (heroPhaseRef.current === "covering") {
+      revealAbout();
+    } else if (heroPhaseRef.current === "revealing") {
+      resetTransition();
+    }
+  };
+
+  const isTransitioning = heroPhase === "playing" || heroPhase === "covering" || heroPhase === "revealing";
+
   return (
-    <main className={`${styles.page} ${styles.homePage}`} data-hero-phase={isPlaying ? "playing" : "idle"}>
-      <PageNavigation />
+    <main className={`${styles.page} ${styles.homePage}`} data-hero-phase={heroPhase}>
+      <PageNavigation onNavigate={cancelIntro} />
       <section
         id="top"
         className={styles.homeHero}
@@ -114,7 +283,7 @@ export function HomePage() {
         <div className={styles.heroVisual}>
           <div className={styles.heroImageFrame}>
             <img
-              className={`${styles.heroMedia} ${styles.heroImage} ${isVideoVisible && !reducedMotion ? styles.heroImageHidden : ""}`}
+              className={`${styles.heroMedia} ${styles.heroImage} ${isVideoVisible ? styles.heroImageHidden : ""}`}
               src={heroMinifigure}
               width="768"
               height="1315"
@@ -123,21 +292,21 @@ export function HomePage() {
               alt="Стилизованная конструкторная минифигурка Кирилла в костюме"
             />
             <video
-              className={`${styles.heroMedia} ${styles.heroVideo} ${isVideoVisible && !reducedMotion ? styles.heroVideoVisible : ""}`}
+              className={`${styles.heroMedia} ${styles.heroVideo} ${isVideoVisible ? styles.heroVideoVisible : ""}`}
               ref={videoRef}
               src={heroMinifigureAnimation}
               muted
               playsInline
-              preload="none"
+              preload="auto"
               aria-hidden="true"
               data-testid="hero-animation"
               onPlaying={() => {
-                if (isPlaying && !prefersReducedMotion()) setIsVideoVisible(true);
+                if (heroPhaseRef.current === "playing") setIsVideoVisible(true);
               }}
-              onEnded={() => stopScene()}
-              onError={() => {
-                if (isPlaying) stopScene(true);
+              onEnded={() => {
+                if (heroPhaseRef.current === "playing") changeHeroPhase("covering");
               }}
+              onError={handleVideoError}
             />
           </div>
         </div>
@@ -169,20 +338,16 @@ export function HomePage() {
           </div>
 
           <div className={styles.actions}>
-            <a className={styles.primaryLink} href="#about">
+            <a
+              className={styles.primaryLink}
+              href="#about"
+              aria-busy={isTransitioning}
+              aria-disabled={isTransitioning || undefined}
+              onClick={handleCtaClick}
+            >
               Узнать обо мне
               <span className={styles.heroCtaArrow} aria-hidden="true">↓</span>
             </a>
-            {!reducedMotion && (
-              <button
-                type="button"
-                className={styles.heroSceneButton}
-                onClick={isPlaying ? () => stopScene() : startScene}
-              >
-                {isPlaying ? "Остановить сцену" : "Запустить сцену"}
-              </button>
-            )}
-            {playbackFailed && <p className={styles.heroSceneStatus} role="status">Не удалось запустить сцену.</p>}
           </div>
         </div>
       </section>
@@ -198,6 +363,19 @@ export function HomePage() {
         <SectionTransition id="hobby-contacts" variant="brick-wipe" palette="night" compact />
         <ContactsSection />
       </div>
+      <div
+        className={`${styles.heroFlashOverlay} ${
+          heroPhase === "covering"
+            ? styles.heroFlashOverlayCovering
+            : heroPhase === "revealing"
+              ? styles.heroFlashOverlayRevealing
+              : ""
+        }`}
+        data-testid="hero-flash-overlay"
+        data-transition-phase={heroPhase}
+        aria-hidden="true"
+        onTransitionEnd={handleOverlayTransitionEnd}
+      />
     </main>
   );
 }

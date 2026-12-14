@@ -111,60 +111,80 @@ test("first mobile visit with cookie notice does not cancel a swipe or block men
   }
 });
 
-test("first-visit links and a direct hash work without playing the scene", async ({ page }) => {
+test("menu anchors and browser history work on the first visit without playing the scene", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await page.getByRole("link", { name: /Узнать обо мне/ }).click();
+  const nav = page.getByRole("navigation", { name: "Навигация по странице" });
+  await nav.getByRole("link", { name: "Обо мне", exact: true }).click();
   await expect(page).toHaveURL(/#about$/);
-  await page.getByRole("navigation").getByRole("link", { name: "Проекты", exact: true }).click();
+  await nav.getByRole("link", { name: "Проекты", exact: true }).click();
   await expect(page).toHaveURL(/#projects$/);
   await page.goBack();
   await expect(page).toHaveURL(/#about$/);
+  await expect(page.getByTestId("hero-animation")).toHaveJSProperty("paused", true);
+});
+
+test("a cold visit to the projects anchor does not play the scene", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#projects");
   await expect.poll(() => page.locator("#projects").evaluate((el) => Math.abs(el.getBoundingClientRect().top)))
     .toBeLessThanOrEqual(100);
   await expect(page.getByTestId("hero-animation")).toHaveJSProperty("paused", true);
 });
 
-test("the scene plays only on request, stays on the hero, and can be stopped or played again", async ({ page }) => {
+test("the original link plays the intro, flashes, and reveals About without an extra button", async ({ page }) => {
   await page.setViewportSize({ width: 1680, height: 838 });
   await page.goto("/");
+  const cta = page.getByRole("link", { name: /Узнать обо мне/ });
   const video = page.getByTestId("hero-animation");
-  const still = page.getByAltText("Стилизованная конструкторная минифигурка Кирилла в костюме");
-  const start = page.getByRole("button", { name: "Запустить сцену" });
-  await start.click();
+  const overlay = page.getByTestId("hero-flash-overlay");
+  await expect(page.getByRole("button", { name: "Запустить сцену" })).toHaveCount(0);
+  await expect(video).toHaveJSProperty("paused", true);
+  await expect(overlay).toHaveAttribute("data-transition-phase", "unlocked");
+
+  await cta.click();
   await expect(video).toHaveJSProperty("paused", false);
   await expect(video).toHaveCSS("opacity", "1");
-  await expect(still).toHaveCSS("opacity", "0");
-  await captureScreenshot(page, `${artifactsDir}/hero-animation-midpoint.png`);
-  await page.getByRole("button", { name: "Остановить сцену" }).click();
-  await expect(video).toHaveJSProperty("paused", true);
-  await expect(still).toHaveCSS("opacity", "1");
-  await expect(page).toHaveURL(/\/$/);
+  await expect(overlay).toHaveAttribute("data-transition-phase", "playing");
+  await expect(page).not.toHaveURL(/#about$/);
 
-  await start.click();
+  await video.evaluate((element: HTMLVideoElement) => { element.currentTime = 4.01; });
+  await expect(overlay).toHaveAttribute("data-transition-phase", "covering");
+  await expect(overlay).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(page).toHaveURL(/#about$/);
+  await expect(overlay).toHaveAttribute("data-transition-phase", "unlocked");
+  await expect(video).toHaveJSProperty("paused", true);
+  await expect.poll(() => page.locator("#about").evaluate((el) => Math.abs(el.getBoundingClientRect().top)))
+    .toBeLessThanOrEqual(100);
+});
+
+test("explicit menu navigation takes precedence over a playing intro even with the same hash", async ({ page }) => {
+  await page.setViewportSize({ width: 1680, height: 838 });
+  await page.goto("/#projects");
+  await page.getByRole("link", { name: /Узнать обо мне/ }).click();
+  const video = page.getByTestId("hero-animation");
   await expect(video).toHaveJSProperty("paused", false);
   await page.getByRole("navigation").getByRole("link", { name: "Проекты", exact: true }).click();
   await expect(page).toHaveURL(/#projects$/);
   await expect(video).toHaveJSProperty("paused", true);
+  await expect(page.getByTestId("hero-flash-overlay")).toHaveAttribute("data-transition-phase", "unlocked");
 });
 
-test("reduced motion skips the scene without disabling navigation", async ({ page }) => {
+test("reduced motion skips the video and flash but the original link still opens About", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Запустить сцену" })).toHaveCount(0);
   await page.getByRole("link", { name: /Узнать обо мне/ }).click();
   await expect(page).toHaveURL(/#about$/);
+  await expect(page.getByTestId("hero-flash-overlay")).toHaveCSS("display", "none");
   await expect(page.getByTestId("hero-animation")).toHaveJSProperty("paused", true);
 });
 
-test("a missing animation leaves projects and the main link usable", async ({ page }) => {
+test("a missing animation falls back to the original destination", async ({ page }) => {
   await page.route(/hero-minifigure-animate-clean[^/]*\.webm$/, (route) => route.abort());
   await page.goto("/");
-  await page.getByRole("button", { name: "Запустить сцену" }).click();
-  await expect(page.getByRole("status")).toHaveText("Не удалось запустить сцену.");
   await page.getByRole("link", { name: /Узнать обо мне/ }).click();
   await expect(page).toHaveURL(/#about$/);
+  await expect(page.getByTestId("hero-flash-overlay")).toHaveAttribute("data-transition-phase", "unlocked");
   await expect(page.getByTestId("hero-animation")).toHaveJSProperty("paused", true);
 });
 

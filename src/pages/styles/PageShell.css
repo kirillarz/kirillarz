@@ -13,7 +13,7 @@
   display: block;
   min-height: 100svh;
   padding: 0;
-  overflow-x: hidden;
+  overflow-x: clip;
   color: #f8fafc;
   background:
     radial-gradient(ellipse 42% 72% at 29% 51%, rgb(86 148 211 / 0.36), rgb(35 70 110 / 0.2) 42%, transparent 72%),
@@ -29,6 +29,35 @@
   background:
     radial-gradient(ellipse at center, transparent 35%, rgb(1 4 10 / 0.3) 100%),
     linear-gradient(180deg, rgb(1 4 10 / 0.08), transparent 45%, rgb(1 4 10 / 0.48) 100%);
+}
+
+.heroFlashOverlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+  background: #ffffff;
+  transition-property: opacity;
+  transition-duration: 0ms;
+  will-change: auto;
+}
+
+.heroFlashOverlayCovering {
+  visibility: visible;
+  opacity: 1;
+  transition-duration: 220ms;
+  transition-timing-function: ease-out;
+  will-change: opacity;
+}
+
+.heroFlashOverlayRevealing {
+  visibility: visible;
+  opacity: 0;
+  transition-duration: 420ms;
+  transition-timing-function: ease-in-out;
+  will-change: opacity;
 }
 
 .sectionTransition {

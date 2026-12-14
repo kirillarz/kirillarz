@@ -660,6 +660,10 @@
     transition: none;
   }
 
+  .heroFlashOverlay {
+    display: none;
+  }
+
   .aboutVisualContent {
     animation: none;
   }

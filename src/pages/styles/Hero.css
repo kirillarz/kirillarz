@@ -280,36 +280,12 @@
 
 .homeHero .actions {
   display: grid;
-  gap: 8px;
   width: fit-content;
-}
-
-.heroSceneButton {
-  justify-self: center;
-  min-height: 44px;
-  padding: 0 16px;
-  color: #bfdbfe;
-  font: inherit;
-  font-weight: 700;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.heroSceneButton:hover {
-  color: #fff;
-  text-decoration: underline;
-}
-
-.heroSceneStatus {
-  margin: 0;
-  color: #bfdbfe;
-  text-align: center;
+  /* Retain the original spacing below the button after removing the scroll hint. */
+  padding-bottom: 32px;
 }
 
 .homeHero .primaryLink:focus-visible,
-.heroSceneButton:focus-visible,
 .homeHero .rolePill:focus-visible {
   outline: 3px solid #facc15;
   outline-offset: 4px;
