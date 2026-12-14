@@ -13,7 +13,7 @@
   display: block;
   min-height: 100svh;
   padding: 0;
-  overflow-x: hidden;
+  overflow-x: clip;
   color: #f8fafc;
   background:
     radial-gradient(ellipse 42% 72% at 29% 51%, rgb(86 148 211 / 0.36), rgb(35 70 110 / 0.2) 42%, transparent 72%),

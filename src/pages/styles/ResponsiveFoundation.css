@@ -656,15 +656,6 @@
     transition: none;
   }
 
-  .homeHero .heroCtaPrompting::before,
-  .heroCtaPrompting .heroCtaArrow {
-    animation: none;
-  }
-
-  .heroActionPrompt {
-    transition: none;
-  }
-
   .heroMedia {
     transition: none;
   }
