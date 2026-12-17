@@ -60,6 +60,19 @@ test("home renders on desktop and mobile", async ({ page }) => {
   }
 });
 
+test("hero media frame reaches About even when the text exceeds the viewport", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [[1280, 600], [1024, 768], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    const gap = await page.getByTestId("hero-animation").evaluate((video) => {
+      const frame = video.parentElement!.getBoundingClientRect();
+      return document.getElementById("about")!.getBoundingClientRect().top - frame.bottom;
+    });
+    expect(Math.abs(gap)).toBeLessThan(1);
+  }
+});
+
 test("first desktop visit allows normal mouse and keyboard scrolling and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -185,6 +198,46 @@ test("a missing animation falls back to the original destination", async ({ page
   await expect(page).toHaveURL(/#about$/);
   await expect(page.getByTestId("hero-flash-overlay")).toHaveAttribute("data-transition-phase", "unlocked");
   await expect(page.getByTestId("hero-animation")).toHaveJSProperty("paused", true);
+});
+
+for (const failure of ["play rejected", "opaque video"] as const) {
+  test(`hero keeps the poster and opens About when ${failure}`, async ({ page }) => {
+    await page.addInitScript((reason) => {
+      if (reason === "play rejected") {
+        HTMLMediaElement.prototype.play = () => Promise.reject(new Error("Playback blocked"));
+      } else {
+        const read = CanvasRenderingContext2D.prototype.getImageData;
+        CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+          const pixels = read.apply(this, args);
+          pixels.data[3] = 255;
+          return pixels;
+        };
+      }
+    }, failure);
+    await page.goto("/");
+    await page.getByRole("link", { name: /Узнать обо мне/ }).click();
+    await expect(page).toHaveURL(/#about$/);
+    await expect(page.getByTestId("hero-animation")).toHaveCSS("opacity", "0");
+    await expect(page.getByAltText(/минифигурка Кирилла в костюме/)).toHaveCSS("opacity", "1");
+    await expect(page.getByTestId("hero-flash-overlay")).toHaveAttribute("data-transition-phase", "unlocked");
+  });
+}
+
+test("a second click keeps playback running and switching to reduced motion skips the flash", async ({ page }) => {
+  await page.goto("/");
+  const cta = page.getByRole("link", { name: /Узнать обо мне/ });
+  const video = page.getByTestId("hero-animation");
+  await cta.click();
+  const time = () => video.evaluate((element: HTMLVideoElement) => element.currentTime);
+  await expect.poll(time).toBeGreaterThan(0.5);
+  // A normal Playwright click waits for aria-disabled to clear and starts a new intro.
+  await expect(cta).toHaveAttribute("aria-disabled", "true");
+  await cta.click({ force: true });
+  expect(await time()).toBeGreaterThan(0.5);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page).toHaveURL(/#about$/);
+  await expect(video).toHaveJSProperty("paused", true);
+  await expect(page.getByTestId("hero-flash-overlay")).toHaveAttribute("data-transition-phase", "unlocked");
 });
 
 test("hero role marquee loops continuously and respects reduced motion", async ({ page }) => {
