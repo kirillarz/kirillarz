@@ -60,6 +60,19 @@ test("home renders on desktop and mobile", async ({ page }) => {
   }
 });
 
+test("hero media frame reaches About even when the text exceeds the viewport", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [[1280, 600], [1024, 768], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    const gap = await page.getByTestId("hero-animation").evaluate((video) => {
+      const frame = video.parentElement!.getBoundingClientRect();
+      return document.getElementById("about")!.getBoundingClientRect().top - frame.bottom;
+    });
+    expect(Math.abs(gap)).toBeLessThan(1);
+  }
+});
+
 test("first desktop visit allows normal mouse and keyboard scrolling and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");

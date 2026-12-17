@@ -28,8 +28,8 @@
 
 .heroImageFrame {
   position: relative;
-  width: 768px;
-  height: 100svh;
+  width: clamp(700px, 60vw, 768px);
+  align-self: stretch;
   overflow: hidden;
   transform: translateX(-24px);
 }
