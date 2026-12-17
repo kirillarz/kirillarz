@@ -1,10 +1,9 @@
 .homeHero,
-.aboutSection,
 .skillsSection,
 .projectsSection,
 .hobbySection,
 .contactsSection {
-  scroll-margin-top: 92px;
+  scroll-margin-top: var(--section-scroll-offset, 92px);
 }
 
 .mobileNavigationBar,
@@ -24,6 +23,7 @@
 @media (max-width: 980px) {
   .homePage {
     --mobile-gutter: 24px;
+    --section-scroll-offset: calc(76px + env(safe-area-inset-top));
 
     width: 100%;
     padding: 0;
@@ -38,7 +38,6 @@
     width: 100%;
     margin-right: 0;
     margin-left: 0;
-    scroll-margin-top: calc(76px + env(safe-area-inset-top));
   }
 
   .aboutInner,
@@ -48,6 +47,10 @@
     width: min(100%, 768px);
     padding-right: var(--mobile-gutter);
     padding-left: var(--mobile-gutter);
+  }
+
+  .aboutInner {
+    padding-top: calc(86px + env(safe-area-inset-top));
   }
 
   .pageNavigation {
@@ -493,7 +496,6 @@
     padding-left: var(--mobile-gutter);
   }
 
-  .aboutInner,
   .skillsInner,
   .projectsInner {
     padding-top: calc(86px + env(safe-area-inset-top));
