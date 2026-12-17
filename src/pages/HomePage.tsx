@@ -49,6 +49,25 @@ function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+// This clip has a transparent corner and an opaque suit at its center.
+// Some browsers decode VP9 but discard its alpha channel.
+function hasTransparentBackground(video: HTMLVideoElement) {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2;
+    canvas.height = 1;
+    const context = canvas.getContext("2d");
+    if (!context) return false;
+
+    context.drawImage(video, 0, 0, 1, 1, 0, 0, 1, 1);
+    context.drawImage(video, video.videoWidth / 2, video.videoHeight / 2, 1, 1, 1, 0, 1, 1);
+    const pixels = context.getImageData(0, 0, 2, 1).data;
+    return pixels[3] === 0 && pixels[7] > 0;
+  } catch {
+    return false;
+  }
+}
+
 function hasReachedFlashPoint(video: HTMLVideoElement) {
   return video.currentTime >= FLASH_START_SECONDS || video.ended;
 }
@@ -132,7 +151,7 @@ export function HomePage() {
   const fallBackToNavigation = useCallback(() => {
     isVideoUnavailableRef.current = true;
     resetTransition();
-    navigateToSection("about", "smooth");
+    navigateToSection("about", "auto");
   }, [resetTransition]);
 
   const startIntro = () => {
@@ -175,6 +194,7 @@ export function HomePage() {
     if (heroPhase !== "playing") return;
 
     let animationFrameId = 0;
+    let frameVerified = false;
     const trackPlayback = () => {
       const video = videoRef.current;
       if (!video) {
@@ -182,7 +202,21 @@ export function HomePage() {
         return;
       }
 
-      if (hasReachedFlashPoint(video)) {
+      // Playback can advance without a playing event. Never flash over a still poster.
+      if (!frameVerified && video.currentTime > 0 && video.readyState === HTMLMediaElement.HAVE_NOTHING) {
+        fallBackToNavigation();
+        return;
+      }
+      if (!frameVerified && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime > 0) {
+        if (hasReachedFlashPoint(video) || !hasTransparentBackground(video)) {
+          fallBackToNavigation();
+          return;
+        }
+        frameVerified = true;
+        setIsVideoVisible(true);
+      }
+
+      if (frameVerified && hasReachedFlashPoint(video)) {
         changeHeroPhase("covering");
         return;
       }
@@ -195,7 +229,7 @@ export function HomePage() {
       if (heroPhaseRef.current !== "playing") return;
 
       const video = videoRef.current;
-      if (video && hasReachedFlashPoint(video)) {
+      if (frameVerified && video && hasReachedFlashPoint(video)) {
         changeHeroPhase("covering");
       } else {
         fallBackToNavigation();
@@ -286,7 +320,7 @@ export function HomePage() {
               className={`${styles.heroMedia} ${styles.heroImage} ${isVideoVisible ? styles.heroImageHidden : ""}`}
               src={heroMinifigure}
               width="768"
-              height="1315"
+              height="1316"
               decoding="async"
               fetchPriority="high"
               alt="Стилизованная конструкторная минифигурка Кирилла в костюме"
@@ -300,12 +334,6 @@ export function HomePage() {
               preload="auto"
               aria-hidden="true"
               data-testid="hero-animation"
-              onPlaying={() => {
-                if (heroPhaseRef.current === "playing") setIsVideoVisible(true);
-              }}
-              onEnded={() => {
-                if (heroPhaseRef.current === "playing") changeHeroPhase("covering");
-              }}
               onError={handleVideoError}
             />
           </div>
