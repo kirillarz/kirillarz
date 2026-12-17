@@ -34,7 +34,7 @@
   column-gap: clamp(40px, 5vw, 92px);
   width: min(calc(100% - 96px), 1500px);
   min-height: 100svh;
-  padding: clamp(58px, 7vh, 88px) 0 clamp(40px, 5vh, 64px);
+  padding: 92px 0 clamp(40px, 5vh, 64px);
   margin: 0 auto;
 }
 
