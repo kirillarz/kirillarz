@@ -167,7 +167,8 @@ test("the original link plays the intro, flashes, and reveals About without an e
   await expect(overlay).toHaveAttribute("data-transition-phase", "unlocked");
   await expect(video).toHaveJSProperty("paused", true);
   await expect.poll(() => page.locator("#about").evaluate((el) => Math.abs(el.getBoundingClientRect().top)))
-    .toBeLessThanOrEqual(100);
+    .toBeLessThanOrEqual(1);
+  await captureScreenshot(page, `${artifactsDir}/about-after-cta-desktop.png`);
 });
 
 test("explicit menu navigation takes precedence over a playing intro even with the same hash", async ({ page }) => {
@@ -183,12 +184,16 @@ test("explicit menu navigation takes precedence over a playing intro even with t
 });
 
 test("reduced motion skips the video and flash but the original link still opens About", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await page.getByRole("link", { name: /Узнать обо мне/ }).click();
   await expect(page).toHaveURL(/#about$/);
   await expect(page.getByTestId("hero-flash-overlay")).toHaveCSS("display", "none");
   await expect(page.getByTestId("hero-animation")).toHaveJSProperty("paused", true);
+  await expect.poll(() => page.locator("#about").evaluate((el) => Math.abs(el.getBoundingClientRect().top)))
+    .toBeLessThanOrEqual(1);
+  await captureScreenshot(page, `${artifactsDir}/about-after-cta-mobile.png`);
 });
 
 test("a missing animation falls back to the original destination", async ({ page }) => {
